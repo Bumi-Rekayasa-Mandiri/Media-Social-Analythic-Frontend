@@ -1,11 +1,16 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 
 export interface User {
+  userId?: string;
   name: string;
   email: string;
-  role: "admin" | "owner" | "marketing" | string;
+  role: "admin" | "marketing" | string;
   avatarUrl?: string;
-  token?: string;
+}
+
+interface LoginResult {
+  success: boolean;
+  message?: string;
 }
 
 interface AuthContextValue {
@@ -13,86 +18,136 @@ interface AuthContextValue {
   role: string | null;
   isAdmin: boolean;
   isAuthenticated: boolean;
-  loginWithGoogle: (credential: string) => Promise<boolean>;
-  loginAsDemoOwner: () => void;
-  loginAsDemoAdmin: () => void;
-  logout: () => void;
+  isLoading: boolean;
+  getAccessToken: () => string | null;
+  loginWithGoogle: (credential: string) => Promise<LoginResult>;
+  logout: () => Promise<void>;
+  authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }
+
+const rawApiUrl = import.meta.env.VITE_API_URL;
+if (!rawApiUrl) {
+  throw new Error("VITE_API_URL wajib diisi di file .env");
+}
+export const API_URL: string = rawApiUrl;
+
+let inMemoryAccessToken: string | null = null;
+
+export const getStoredAccessToken = (): string | null => inMemoryAccessToken;
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
   role: null,
   isAdmin: false,
   isAuthenticated: false,
-  loginWithGoogle: async () => false,
-  loginAsDemoOwner: () => {},
-  loginAsDemoAdmin: () => {},
-  logout: () => {},
+  isLoading: true,
+  getAccessToken: () => null,
+  loginWithGoogle: async () => ({ success: false }),
+  logout: async () => {},
+  authFetch: fetch,
 });
 
 export const useAuth = () => useContext(AuthContext);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  useEffect(() => {
-    const saved = localStorage.getItem("brm_auth_user");
-    if (saved) {
-      try {
-        setUser(JSON.parse(saved));
-      } catch {
-        localStorage.removeItem("brm_auth_user");
+  const refreshSession = useCallback(async (): Promise<boolean> => {
+    try {
+      const res = await fetch(`${API_URL}/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.accessToken && data.user) {
+          inMemoryAccessToken = data.accessToken;
+          setUser(data.user);
+          return true;
+        }
       }
+      inMemoryAccessToken = null;
+      setUser(null);
+      return false;
+    } catch {
+      inMemoryAccessToken = null;
+      setUser(null);
+      return false;
     }
   }, []);
 
-  const loginWithGoogle = async (credential: string): Promise<boolean> => {
+  useEffect(() => {
+    refreshSession().finally(() => {
+      setIsLoading(false);
+    });
+  }, [refreshSession]);
+
+  const authFetch = useCallback(
+    async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
+      const headers = new Headers(init.headers || {});
+      if (inMemoryAccessToken) {
+        headers.set("Authorization", `Bearer ${inMemoryAccessToken}`);
+      }
+
+      const config: RequestInit = {
+        ...init,
+        headers,
+        credentials: "include",
+      };
+
+      let response = await fetch(input, config);
+
+      if (response.status === 401) {
+        const refreshed = await refreshSession();
+        if (refreshed && inMemoryAccessToken) {
+          headers.set("Authorization", `Bearer ${inMemoryAccessToken}`);
+          response = await fetch(input, { ...init, headers, credentials: "include" });
+        }
+      }
+
+      return response;
+    },
+    [refreshSession]
+  );
+
+  const loginWithGoogle = async (credential: string): Promise<LoginResult> => {
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
-      const res = await fetch(`${apiUrl}/auth/google`, {
+      const res = await fetch(`${API_URL}/auth/google`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ idToken: credential }),
       });
       const data = await res.json();
-      if (data.success && data.user) {
+      if (res.ok && data.success && data.accessToken && data.user) {
+        inMemoryAccessToken = data.accessToken;
         setUser(data.user);
-        localStorage.setItem("brm_auth_user", JSON.stringify(data.user));
-        return true;
+        return { success: true };
       }
-      return false;
+      return {
+        success: false,
+        message: data.message || "Gagal masuk menggunakan akun Google.",
+      };
     } catch {
-      return false;
+      return {
+        success: false,
+        message: "Gagal terhubung ke server autentikasi.",
+      };
     }
   };
 
-  const loginAsDemoOwner = () => {
-    const demoUser: User = {
-      name: "Direksi / Owner BRM",
-      email: "owner@bumirekayasamandiri.co.id",
-      role: "owner",
-      avatarUrl: "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&auto=format&fit=crop&q=80",
-      token: "demo-owner-token",
-    };
-    setUser(demoUser);
-    localStorage.setItem("brm_auth_user", JSON.stringify(demoUser));
-  };
-
-  const loginAsDemoAdmin = () => {
-    const adminUser: User = {
-      name: "Gibran Anggalana (Administrator)",
-      email: "gibran@bumirekayasamandiri.co.id",
-      role: "admin",
-      avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80",
-      token: "demo-admin-token",
-    };
-    setUser(adminUser);
-    localStorage.setItem("brm_auth_user", JSON.stringify(adminUser));
-  };
-
-  const logout = () => {
-    setUser(null);
-    localStorage.removeItem("brm_auth_user");
+  const logout = async (): Promise<void> => {
+    try {
+      await fetch(`${API_URL}/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+    } finally {
+      inMemoryAccessToken = null;
+      setUser(null);
+    }
   };
 
   return (
@@ -102,10 +157,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role: user?.role || null,
         isAdmin: user?.role === "admin",
         isAuthenticated: !!user,
+        isLoading,
+        getAccessToken: () => inMemoryAccessToken,
         loginWithGoogle,
-        loginAsDemoOwner,
-        loginAsDemoAdmin,
         logout,
+        authFetch,
       }}
     >
       {children}

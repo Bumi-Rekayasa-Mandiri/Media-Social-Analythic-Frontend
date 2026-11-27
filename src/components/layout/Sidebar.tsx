@@ -6,6 +6,7 @@ import {
   RiWhatsappLine,
   RiLineChartLine,
   RiShieldUserLine,
+  RiSparklingLine,
 } from "react-icons/ri";
 import { useAuth } from "../../providers/auth";
 
@@ -13,7 +14,6 @@ interface NavItem {
   label: string;
   path: string;
   icon: React.ReactNode;
-  badge?: string;
 }
 
 interface NavSection {
@@ -50,25 +50,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
       items: [
         { label: "Data Postingan", path: "/dashboard/posts", icon: <RiInstagramLine size={18} /> },
         { label: "Grafik & Tren Konten", path: "/dashboard/analytics", icon: <RiLineChartLine size={18} /> },
+        { label: "Rekomendasi AI (LLM)", path: "/dashboard/recommendations", icon: <RiSparklingLine size={18} /> },
       ],
     },
-    {
-      title: "ASISTEN WHATSAPP",
-      items: [
-        { label: "Log & Monitor Bot", path: "/dashboard/bot-logs", icon: <RiWhatsappLine size={18} /> },
-      ],
-    },
-    {
-      title: "PENGATURAN & AKSES",
-      items: [
-        {
-          label: "Manajemen Akses",
-          path: "/dashboard/access",
-          icon: <RiShieldUserLine size={18} />,
-          badge: isAdmin ? "Admin" : undefined,
-        },
-      ],
-    },
+    ...(isAdmin
+      ? [
+          {
+            title: "ASISTEN WHATSAPP",
+            items: [
+              { label: "Log & Monitor Bot", path: "/dashboard/bot-logs", icon: <RiWhatsappLine size={18} /> },
+            ],
+          },
+          {
+            title: "PENGATURAN & AKSES",
+            items: [
+              {
+                label: "Manajemen Akses",
+                path: "/dashboard/access",
+                icon: <RiShieldUserLine size={18} />,
+              },
+            ],
+          },
+        ]
+      : []),
   ];
 
   const sidebarContent = (
@@ -78,7 +82,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         isMobile ? "w-60" : `${collapsed ? "w-[72px]" : "w-60"} shrink-0`,
       ].join(" ")}
     >
-      {/* Brand Header */}
       <div
         className={`flex items-center gap-3 px-4 py-4 border-b border-gray-100 ${
           !showExpanded ? "justify-center" : ""
@@ -96,7 +99,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Nav List */}
       <nav className="flex-1 overflow-y-auto scrollbar-hide py-3 px-3 space-y-1">
         {sections.map((section, index) => (
           <div
@@ -137,17 +139,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="shrink-0">{item.icon}</span>
                       {showExpanded && <span>{item.label}</span>}
                     </div>
-                    {showExpanded && item.badge && (
-                      <span
-                        className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                          isActive
-                            ? "bg-white/20 text-white"
-                            : "bg-gray-100 text-gray-600"
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
                   </Link>
                 );
               })}
@@ -156,7 +147,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </nav>
 
-      {/* Footer Branding */}
       <div className={`border-t border-gray-100 px-4 py-3 ${!showExpanded ? "text-center" : ""}`}>
         {showExpanded ? (
           <p className="text-xs text-gray-400">

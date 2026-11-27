@@ -18,8 +18,7 @@ interface HeaderProps {
 
 const ROLE_LABELS: Record<string, string> = {
   admin: "Admin",
-  owner: "Owner",
-  manager: "Manager",
+  marketing: "Marketing",
 };
 
 export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen = true }) => {
@@ -38,7 +37,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen = t
   }, []);
 
   const displayName = user?.name ?? "Pengguna BRM";
-  const displayRole = user?.role ? (ROLE_LABELS[user.role] ?? user.role) : "Owner";
+  const displayRole = user?.role ? (ROLE_LABELS[user.role] ?? user.role) : "Marketing";
   const initials = displayName
     .split(" ")
     .map((n) => n[0])
@@ -61,7 +60,6 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen = t
         <Breadcrumb />
       </div>
 
-      {/* User Profile Dropdown */}
       <div className="relative" ref={dropdownRef}>
         <button
           onClick={() => setDropdownOpen((v) => !v)}
@@ -71,7 +69,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen = t
             <img
               src={user.avatarUrl}
               alt={displayName}
-              className="w-9 h-9 rounded-full object-cover border border-gray-200 shrink-0"
+              className="w-9 h-9 rounded object-cover border border-gray-200 shrink-0"
               referrerPolicy="no-referrer"
               onError={(e) => {
                 (e.target as HTMLElement).style.display = "none";
@@ -79,7 +77,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen = t
             />
           ) : null}
           <div
-            className={`w-9 h-9 rounded-full bg-[#8B6914] flex items-center justify-center text-white text-xs font-bold shrink-0 ${
+            className={`w-9 h-9 rounded bg-[#8B6914] flex items-center justify-center text-white text-xs font-bold shrink-0 ${
               user?.avatarUrl ? "hidden" : ""
             }`}
           >
@@ -87,9 +85,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen = t
           </div>
           <div className="text-left hidden sm:block">
             <p className="text-sm font-semibold text-gray-800 leading-tight">{displayName}</p>
-            <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-full mt-0.5 bg-green-100 text-green-700">
-              {displayRole}
-            </span>
+            <p className="text-[11px] text-gray-500 leading-tight">{displayRole}</p>
           </div>
           <RiArrowDownSLine size={16} className="text-gray-400 hidden sm:block" />
         </button>

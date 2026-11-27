@@ -1,10 +1,7 @@
 import React, { useEffect, useState, useMemo } from "react";
 import {
-  RiExternalLinkLine,
   RiSearchLine,
   RiFilter3Line,
-  RiTimeLine,
-  RiDownloadLine,
   RiCloseLine,
   RiHeartLine,
   RiChat3Line,
@@ -14,31 +11,53 @@ import {
   RiArrowRightSLine,
   RiArrowUpDownLine,
   RiInboxLine,
+  RiEyeLine,
+  RiUserSharedLine,
+  RiSparklingLine,
+  RiBookmarkLine,
+  RiExternalLinkLine,
+  RiFileExcelLine,
 } from "react-icons/ri";
 import { PageHeaderOrganism } from "../../components/common/PageHeaderOrganism";
+import { PostDetailModal } from "../../components/common/PostDetailModal";
+import { PostAiInsightModal } from "../../components/common/PostAiInsightModal";
+import { TableRowsSkeleton, Skeleton } from "../../components/common/Skeleton";
+import { useToast } from "../../components/common/Toast";
+import { useAuth, API_URL } from "../../providers/auth";
+
+export interface PostInsight {
+  rating: string;
+  summary: string;
+  strength: string;
+  weakness: string;
+  recommendation: string;
+}
 
 interface PostItem {
   id: string;
   shortcode: string;
   type: string;
-  category?: string;
   caption: string;
   postUrl: string;
   imageUrl: string;
   likes: number;
   comments: number;
+  views?: number;
+  reach?: number;
+  saved?: number;
+  interactions?: number;
   publishedAt: string;
   tags?: string[];
+  aiInsight?: PostInsight;
 }
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 75, 100];
 
-// ponytail: identical pagination algorithm from BRM DataTable design system
 function getPageNumbers(pageCount: number, pageIndex: number): (number | "...")[] {
   if (pageCount <= 7) return Array.from({ length: pageCount }, (_, i) => i);
 
   const pages: (number | "...")[] = [];
-  const current = pageIndex; // 0-indexed
+  const current = pageIndex;
   const last = pageCount - 1;
 
   pages.push(0);
@@ -63,198 +82,228 @@ function getPageNumbers(pageCount: number, pageIndex: number): (number | "...")[
 }
 
 export const PostsPage: React.FC = () => {
+  const toast = useToast();
+  const { authFetch } = useAuth();
+  const [loading, setLoading] = useState<boolean>(true);
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState<string>("ALL");
-  const [filterCategory, setFilterCategory] = useState<string>("ALL");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "likes" | "comments">("newest");
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
-  const [selectedPost, setSelectedPost] = useState<PostItem | null>(null);
+  const [detailModalPost, setDetailModalPost] = useState<PostItem | null>(null);
+  const [aiModalPost, setAiModalPost] = useState<PostItem | null>(null);
+  const [activeInsight, setActiveInsight] = useState<PostInsight | null>(null);
+  const [loadingInsight, setLoadingInsight] = useState<boolean>(false);
 
-  const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
-
-  const { timeStr, dateStr } = useMemo(() => {
-    const now = new Date();
-    return {
-      timeStr: now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
-      dateStr: now.toLocaleDateString("id-ID", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }),
-    };
-  }, []);
-
-  useEffect(() => {
-    fetch(`${apiUrl}/posts`)
+  const loadPosts = () => {
+    setLoading(true);
+    authFetch(`${API_URL}/posts`)
       .then((r) => r.json())
       .then((res) => {
         if (res.data) setPosts(res.data);
       })
-      .catch(() => {});
-  }, [apiUrl]);
+      .catch(() => {
+        toast.error("Gagal mengambil data postingan Instagram.", "Koneksi Gagal");
+      })
+      .finally(() => setLoading(false));
+  };
 
-  const categories = [
-    "ALL",
-    "Fabrikasi Baja",
-    "Renovasi Pabrik",
-    "MEP & Proteksi Petir",
-    "K3 & Mutu ISO",
-    "Perencanaan BIM",
-  ];
+  useEffect(() => {
+    loadPosts();
+  }, []);
 
-  // 1. Filtered and Sorted Data
+  const handleOpenDetail = (post: PostItem) => {
+    setDetailModalPost(post);
+  };
+
+  const handleOpenAiInsight = async (post: PostItem) => {
+    setAiModalPost(post);
+    if (post.aiInsight) {
+      setActiveInsight(post.aiInsight);
+      return;
+    }
+
+    setLoadingInsight(true);
+    setActiveInsight(null);
+    try {
+      const res = await authFetch(`${API_URL}/analytics/posts/${post.id}/insight`);
+      const json = await res.json();
+      if (json.data) {
+        setActiveInsight(json.data);
+      }
+    } catch {
+      setActiveInsight(null);
+    } finally {
+      setLoadingInsight(false);
+    }
+  };
+
   const processedPosts = useMemo(() => {
     const filtered = posts.filter((p) => {
       const matchSearch =
         p.caption.toLowerCase().includes(search.toLowerCase()) ||
-        p.shortcode.toLowerCase().includes(search.toLowerCase());
+        p.shortcode.toLowerCase().includes(search.toLowerCase()) ||
+        p.id.toLowerCase().includes(search.toLowerCase());
       const matchType =
-        filterType === "ALL" ||
-        (filterType === "REEL" && (p.type.includes("Reel") || p.type.includes("Video"))) ||
-        (filterType === "CAROUSEL" && (p.type.includes("Carousel") || p.type.includes("Post")));
-      const matchCat = filterCategory === "ALL" || p.category === filterCategory;
-      return matchSearch && matchType && matchCat;
+        filterType === "ALL"
+          ? true
+          : filterType === "REELS"
+          ? p.type.includes("Reel") || p.type.includes("Video")
+          : filterType === "CAROUSEL"
+          ? p.type.includes("Carousel")
+          : p.type.includes("Image") || (!p.type.includes("Reel") && !p.type.includes("Carousel"));
+      return matchSearch && matchType;
     });
 
     return filtered.sort((a, b) => {
-      if (sortBy === "likes") return b.likes - a.likes;
-      if (sortBy === "comments") return b.comments - a.comments;
-      if (sortBy === "oldest") return new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime();
-      return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+      if (sortBy === "newest") {
+        return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+      }
+      if (sortBy === "oldest") {
+        return new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime();
+      }
+      if (sortBy === "likes") {
+        return b.likes - a.likes;
+      }
+      if (sortBy === "comments") {
+        return b.comments - a.comments;
+      }
+      return 0;
     });
-  }, [posts, search, filterType, filterCategory, sortBy]);
+  }, [posts, search, filterType, sortBy]);
 
-  // Reset to page 1 on filter/size change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [search, filterType, filterCategory, sortBy, pageSize]);
-
-  // 2. Pagination Calculations
   const totalRows = processedPosts.length;
-  const pageCount = Math.ceil(totalRows / pageSize) || 1;
-  const pageIndex = currentPage - 1; // 0-indexed for algorithm
+  const pageCount = Math.max(1, Math.ceil(totalRows / pageSize));
+  const pageIndex = Math.min(currentPage - 1, pageCount - 1);
+
+  const paginatedPosts = useMemo(() => {
+    const start = pageIndex * pageSize;
+    return processedPosts.slice(start, start + pageSize);
+  }, [processedPosts, pageIndex, pageSize]);
+
   const from = totalRows === 0 ? 0 : pageIndex * pageSize + 1;
   const to = Math.min((pageIndex + 1) * pageSize, totalRows);
-  const paginatedPosts = processedPosts.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize);
 
-  const handleDownloadCsv = () => {
-    window.open(`${apiUrl}/posts/export`, "_blank");
+  const handleExportExcel = async () => {
+    try {
+      const res = await authFetch(`${API_URL}/posts/export-excel`);
+      if (!res.ok) throw new Error("Export failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Laporan_Analitik_Instagram_BRM.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error("Gagal mengekspor laporan Excel.", "Ekspor Gagal");
+    }
   };
 
   const handleResetFilters = () => {
     setSearch("");
     setFilterType("ALL");
-    setFilterCategory("ALL");
     setSortBy("newest");
+    setCurrentPage(1);
   };
 
   return (
     <div className="space-y-4">
-      {/* Page Header */}
       <PageHeaderOrganism
-        prefix="Data"
-        title="Postingan Media Sosial BRM"
-        subtitle={`${timeStr} • ${dateStr} • Direktori Lengkap & Manajemen Arsip Konten`}
-        subtitleIcon={<RiTimeLine size={14} />}
-        showBack={true}
-        backPath="/dashboard"
+        prefix="Konten"
+        title="Daftar Postingan Instagram"
+        subtitle="Pantau performa penayangan, jangkauan, dan interaksi dari seluruh postingan akun @bumirekayasamandiri."
+        showBack={false}
         actions={
           <button
-            onClick={handleDownloadCsv}
+            onClick={handleExportExcel}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#8B6914] text-white hover:bg-[#6B5010] rounded text-xs font-semibold shadow-xs transition-colors cursor-pointer"
           >
-            <RiDownloadLine size={14} />
-            <span>Download Rekap (.csv)</span>
+            <RiFileExcelLine size={14} />
+            <span>Ekspor Excel</span>
           </button>
         }
       />
 
-      {/* Control Bar */}
-      <div className="bg-white p-4 shadow shadow-gray-300 rounded border border-gray-200 space-y-3">
-        <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-          {/* Search Box */}
-          <div className="relative w-full lg:w-72">
-            <RiSearchLine className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={15} />
+      <div className="bg-white border border-gray-200 rounded p-4 shadow shadow-gray-200 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <RiSearchLine className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
             <input
               type="text"
+              placeholder="Cari caption, ID, atau shortcode..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari caption atau shortcode..."
-              className="w-full pl-9 pr-3 py-1.5 border border-gray-300 rounded text-xs focus:outline-none focus:ring-2 focus:ring-[#8B6914]/20 focus:border-[#8B6914] bg-white"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full pl-9 pr-3 py-1.5 text-xs border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-[#8B6914] bg-white placeholder-gray-400 text-gray-800"
             />
+            {search && (
+              <button
+                onClick={() => setSearch("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+              >
+                <RiCloseLine size={14} />
+              </button>
+            )}
           </div>
 
-          {/* Filters, Sorting & View Toggle */}
-          <div className="flex flex-wrap items-center gap-2.5 justify-between lg:justify-end">
-            {/* Format Filter */}
-            <div className="flex items-center gap-1">
-              <RiFilter3Line className="text-gray-400" size={14} />
-              {(["ALL", "CAROUSEL", "REEL"] as const).map((t) => (
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded p-1 text-xs">
+              <RiFilter3Line className="text-gray-400 ml-1" size={14} />
+              {(["ALL", "REELS", "CAROUSEL", "IMAGE"] as const).map((t) => (
                 <button
                   key={t}
-                  onClick={() => setFilterType(t)}
-                  className={`px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer transition-colors ${
+                  onClick={() => {
+                    setFilterType(t);
+                    setCurrentPage(1);
+                  }}
+                  className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
                     filterType === t
-                      ? "bg-[#8B6914] text-white"
-                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                      ? "bg-[#8B6914] text-white font-semibold"
+                      : "text-gray-600 hover:bg-gray-200"
                   }`}
                 >
-                  {t === "ALL" ? "Semua Format" : t === "CAROUSEL" ? "Carousel" : "Reels"}
+                  {t === "ALL" ? "Semua" : t === "REELS" ? "Reels" : t === "CAROUSEL" ? "Carousel" : "Gambar"}
                 </button>
               ))}
             </div>
 
-            {/* Category Dropdown */}
-            <select
-              value={filterCategory}
-              onChange={(e) => setFilterCategory(e.target.value)}
-              className="border border-gray-300 rounded px-2.5 py-1.5 text-xs text-gray-700 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-[#8B6914]/20 focus:border-[#8B6914]"
-            >
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c === "ALL" ? "Semua Kategori" : c}
-                </option>
-              ))}
-            </select>
-
-            {/* Sorting Dropdown */}
-            <div className="flex items-center gap-1.5 border-l border-gray-200 pl-2.5">
-              <RiArrowUpDownLine className="text-gray-400" size={14} />
+            <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded px-2 py-1 text-xs text-gray-600">
+              <RiArrowUpDownLine size={13} className="text-gray-400" />
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
-                className="border border-gray-300 rounded px-2.5 py-1.5 text-xs text-gray-700 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-[#8B6914]/20 focus:border-[#8B6914]"
+                className="bg-transparent font-medium text-xs focus:outline-none cursor-pointer pr-1"
               >
                 <option value="newest">Terbaru</option>
+                <option value="oldest">Terlama</option>
                 <option value="likes">Likes Terbanyak</option>
                 <option value="comments">Komentar Terbanyak</option>
-                <option value="oldest">Terlama</option>
               </select>
             </div>
 
-            {/* Grid vs Table View Mode Switcher */}
-            <div className="flex items-center border border-gray-200 rounded overflow-hidden p-0.5 bg-gray-50">
+            <div className="flex items-center border border-gray-200 rounded overflow-hidden">
               <button
-                type="button"
                 onClick={() => setViewMode("table")}
-                className={`p-1.5 rounded text-xs transition-colors cursor-pointer ${
-                  viewMode === "table" ? "bg-white text-[#8B6914] shadow-xs font-bold" : "text-gray-400 hover:text-gray-700"
+                className={`p-1.5 transition-colors cursor-pointer ${
+                  viewMode === "table" ? "bg-[#8B6914] text-white" : "bg-white text-gray-600 hover:bg-gray-50"
                 }`}
-                title="Tampilan Tabel (Default)"
+                title="Tampilan Tabel"
               >
                 <RiTableLine size={16} />
               </button>
               <button
-                type="button"
                 onClick={() => setViewMode("grid")}
-                className={`p-1.5 rounded text-xs transition-colors cursor-pointer ${
-                  viewMode === "grid" ? "bg-white text-[#8B6914] shadow-xs font-bold" : "text-gray-400 hover:text-gray-700"
+                className={`p-1.5 transition-colors cursor-pointer ${
+                  viewMode === "grid" ? "bg-[#8B6914] text-white" : "bg-white text-gray-600 hover:bg-gray-50"
                 }`}
-                title="Tampilan Grid Visual"
+                title="Tampilan Grid"
               >
                 <RiLayoutGridLine size={16} />
               </button>
@@ -263,9 +312,15 @@ export const PostsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Content Area */}
-      {paginatedPosts.length === 0 ? (
-        /* Empty State */
+      {loading ? (
+        <div className="bg-white rounded border border-gray-200 overflow-hidden shadow shadow-gray-300">
+          <div className="p-4 border-b border-gray-100 flex items-center justify-between">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-4 w-24" />
+          </div>
+          <TableRowsSkeleton rows={pageSize} cols={7} />
+        </div>
+      ) : paginatedPosts.length === 0 ? (
         <div className="bg-white rounded border border-gray-200 py-12 px-4 text-center shadow shadow-gray-200">
           <div className="text-gray-300 text-6xl mb-4 flex justify-center">
             <RiInboxLine size={48} />
@@ -284,35 +339,25 @@ export const PostsPage: React.FC = () => {
           </button>
         </div>
       ) : viewMode === "table" ? (
-        /* 1. IDENTICAL TABLE STYLE FROM BRM DATA-TABLE */
         <div className="flex flex-col shadow shadow-gray-300">
           <div className="rounded-t border border-gray-200 overflow-hidden bg-white">
             <div className="overflow-x-auto">
               <table className="min-w-max w-full text-sm">
                 <thead>
                   <tr className="border-b-2 border-gray-200 bg-gray-50">
-                    <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
-                      Thumbnail
+                    <th className="px-4 py-3 text-center text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
+                      Konten
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
-                      Tipe
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
-                      Kategori Layanan
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
-                      Caption Konten
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
-                      Likes
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
-                      Komentar
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
+                    <th className="px-4 py-3 text-center text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
                       Tanggal Terbit
                     </th>
-                    <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
+                    <th className="px-4 py-3 text-center text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
+                      Penayangan
+                    </th>
+                    <th className="px-4 py-3 text-center text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
+                      Interaksi
+                    </th>
+                    <th className="px-4 py-3 text-center text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
                       Aksi
                     </th>
                   </tr>
@@ -321,63 +366,132 @@ export const PostsPage: React.FC = () => {
                   {paginatedPosts.map((post, rowIdx) => (
                     <tr
                       key={post.id}
-                      onClick={() => setSelectedPost(post)}
+                      onClick={() => handleOpenDetail(post)}
                       className={`border-b border-gray-100 last:border-0 transition-colors hover:bg-blue-50/30 cursor-pointer ${
                         rowIdx % 2 === 0 ? "bg-white" : "bg-gray-50/50"
                       }`}
                     >
-                      <td className="px-4 py-3">
-                        <img
-                          src={post.imageUrl}
-                          alt={post.shortcode}
-                          className="w-11 h-11 object-cover rounded border border-gray-200 shrink-0"
-                        />
+                      <td className="px-4 py-3 min-w-[320px] max-w-md">
+                        <div className="flex items-center gap-3">
+                          <div className="flex flex-col items-center gap-1.5 shrink-0 w-14">
+                            {post.imageUrl ? (
+                              <img
+                                src={post.imageUrl}
+                                alt={post.shortcode}
+                                className="w-14 h-14 object-cover rounded border border-gray-200 bg-gray-100"
+                              />
+                            ) : (
+                              <div className="w-14 h-14 bg-gray-200 rounded flex items-center justify-center text-gray-400 text-xs font-bold">
+                                IG
+                              </div>
+                            )}
+                            <span
+                              className={`w-full text-center px-1 py-0.5 rounded text-[10px] font-semibold ${
+                                post.type.includes("Reel") || post.type.includes("Video")
+                                  ? "bg-blue-50 text-blue-700 border border-blue-200"
+                                  : post.type.includes("Carousel")
+                                  ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                  : "bg-gray-100 text-gray-700 border border-gray-200"
+                              }`}
+                            >
+                              {post.type.includes("Reel") || post.type.includes("Video")
+                                ? "Reels"
+                                : post.type.includes("Carousel")
+                                ? "Carousel"
+                                : "Gambar"}
+                            </span>
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="line-clamp-3 text-xs text-gray-800 leading-relaxed font-normal">
+                              {post.caption || "(Tanpa caption)"}
+                            </p>
+                          </div>
+                        </div>
                       </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold ${
-                            post.type.includes("Reel") || post.type.includes("Video")
-                              ? "bg-blue-50 text-blue-700 border border-blue-200"
-                              : "bg-amber-50 text-amber-800 border border-amber-200"
-                          }`}
-                        >
-                          {post.type}
-                        </span>
+                      <td className="px-4 py-3 whitespace-nowrap text-xs text-center">
+                        <div className="text-gray-800 font-medium">
+                          {new Date(post.publishedAt).toLocaleDateString("id-ID", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </div>
+                        <div className="text-[11px] text-gray-400 mt-0.5">
+                          {new Date(post.publishedAt).toLocaleTimeString("id-ID", {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}{" "}
+                          WIB
+                        </div>
                       </td>
-                      <td className="px-4 py-3 font-medium text-gray-700 whitespace-nowrap">
-                        {post.category || "Proyek Lapangan"}
+                      <td className="px-4 py-3 whitespace-nowrap text-xs text-center space-y-1">
+                        <div className="flex items-center justify-center gap-1.5 text-gray-800">
+                          <RiEyeLine size={13} className="text-indigo-600 shrink-0" />
+                          <span className="font-semibold">{(post.views || 0).toLocaleString()}</span>
+                          <span className="text-[11px] text-gray-500">Tayangan</span>
+                        </div>
+                        <div className="flex items-center justify-center gap-1.5 text-gray-600">
+                          <RiUserSharedLine size={13} className="text-emerald-600 shrink-0" />
+                          <span className="font-semibold">{(post.reach || 0).toLocaleString()}</span>
+                          <span className="text-[11px] text-gray-500">Jangkauan</span>
+                        </div>
                       </td>
-                      <td className="px-4 py-3 max-w-md">
-                        <p className="line-clamp-2 text-gray-800 leading-relaxed font-normal">
-                          {post.caption}
-                        </p>
-                        <span className="text-[10px] text-gray-400 font-mono mt-0.5 inline-block">
-                          #{post.shortcode}
-                        </span>
+                      <td className="px-4 py-3 whitespace-nowrap text-xs text-center space-y-1">
+                        <div className="flex items-center justify-center gap-2.5">
+                          <span className="inline-flex items-center gap-1 text-rose-600 font-medium" title="Suka">
+                            <RiHeartLine size={13} />
+                            <span className="text-gray-800 font-semibold">{post.likes.toLocaleString()}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-blue-600 font-medium" title="Komentar">
+                            <RiChat3Line size={13} />
+                            <span className="text-gray-700 font-semibold">{post.comments.toLocaleString()}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-amber-600 font-medium" title="Disimpan">
+                            <RiBookmarkLine size={13} />
+                            <span className="text-gray-700 font-semibold">{(post.saved || 0).toLocaleString()}</span>
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-gray-400 text-center">
+                          Total {((post.likes || 0) + (post.comments || 0) + (post.saved || 0)).toLocaleString()} interaksi
+                        </div>
                       </td>
-                      <td className="px-4 py-3 font-semibold text-gray-800 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 text-rose-600">
-                          <RiHeartLine size={14} />
-                          <span className="text-gray-800 font-medium">{post.likes.toLocaleString()}</span>
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 text-blue-600">
-                          <RiChat3Line size={14} />
-                          <span className="text-gray-700 font-medium">{post.comments.toLocaleString()}</span>
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
-                        {new Date(post.publishedAt).toLocaleDateString("id-ID", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        })}
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <span className="text-[#8B6914] font-semibold hover:underline text-xs">
-                          Detail &rarr;
-                        </span>
+                      <td className="px-4 py-3 text-center whitespace-nowrap text-xs">
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenDetail(post);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded transition-colors cursor-pointer"
+                            title="Lihat Detail Postingan"
+                          >
+                            <RiEyeLine size={13} />
+                            <span>Detail</span>
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenAiInsight(post);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#8B6914] bg-[#8B6914]/10 hover:bg-[#8B6914] hover:text-white rounded transition-colors cursor-pointer"
+                            title="Lihat Evaluasi AI"
+                          >
+                            <RiSparklingLine size={12} />
+                            <span>Insight AI</span>
+                          </button>
+                          {post.postUrl && (
+                            <a
+                              href={post.postUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              title="Buka di Instagram"
+                              className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition-colors cursor-pointer inline-flex items-center justify-center"
+                            >
+                              <RiExternalLinkLine size={14} />
+                            </a>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -386,283 +500,198 @@ export const PostsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* 2. IDENTICAL PAGINATION FOOTER BAR FROM BRM DATA-TABLE */}
-          {totalRows > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-3 items-center gap-3 px-4 py-3 bg-white border border-t-0 border-gray-200 rounded-b text-sm text-gray-600">
-              {/* Left: Tampilkan N data */}
-              <div className="flex items-center gap-2">
-                <span>Tampilkan</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#8B6914]/20 bg-white"
-                >
-                  {PAGE_SIZE_OPTIONS.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-                <span>data</span>
-              </div>
-
-              {/* Center: Menampilkan X-Y dari Z data */}
-              <span className="text-sm text-gray-500 text-center">
-                {totalRows === 0 ? "Tidak ada data" : `Menampilkan ${from}-${to} dari ${totalRows} data`}
-              </span>
-
-              {/* Right: Page Navigation with Numbers & Arrows */}
-              <div className="flex items-center justify-end gap-1.5">
-                <button
-                  onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-                  disabled={currentPage === 1}
-                  className="w-9 h-9 flex items-center justify-center rounded border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                  title="Halaman Sebelumnya"
-                >
-                  <RiArrowLeftSLine className="w-4 h-4" />
-                </button>
-
-                {getPageNumbers(pageCount, pageIndex).map((page, idx) =>
-                  page === "..." ? (
-                    <span key={`el-${idx}`} className="w-9 h-9 flex items-center justify-center text-gray-400 text-sm">
-                      ...
-                    </span>
-                  ) : (
-                    <button
-                      key={page}
-                      onClick={() => setCurrentPage((page as number) + 1)}
-                      className={`w-9 h-9 rounded border text-sm font-medium transition-colors cursor-pointer ${
-                        pageIndex === (page as number)
-                          ? "bg-[#8B6914] border-[#8B6914] text-white font-semibold"
-                          : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-                      }`}
-                    >
-                      {(page as number) + 1}
-                    </button>
-                  )
-                )}
-
-                <button
-                  onClick={() => setCurrentPage((p) => Math.min(p + 1, pageCount))}
-                  disabled={currentPage === pageCount}
-                  className="w-9 h-9 flex items-center justify-center rounded border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                  title="Halaman Selanjutnya"
-                >
-                  <RiArrowRightSLine className="w-4 h-4" />
-                </button>
-              </div>
+          <div className="flex flex-col md:flex-row items-center justify-between gap-4 p-4 bg-white border-t border-gray-200 rounded-b">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-gray-500">Tampilkan</span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                className="border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-[#8B6914] bg-white cursor-pointer"
+              >
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs text-gray-500">baris</span>
             </div>
-          )}
+
+            <div className="text-xs text-gray-500">
+              {`Menampilkan ${from}-${to} dari ${totalRows} data`}
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
+                disabled={currentPage === 1}
+                className="w-8 h-8 flex items-center justify-center rounded border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <RiArrowLeftSLine className="w-4 h-4" />
+              </button>
+
+              {getPageNumbers(pageCount, pageIndex).map((page, idx) =>
+                page === "..." ? (
+                  <span key={`el-${idx}`} className="w-8 h-8 flex items-center justify-center text-gray-400 text-xs">
+                    ...
+                  </span>
+                ) : (
+                  <button
+                    key={page}
+                    onClick={() => setCurrentPage((page as number) + 1)}
+                    className={`w-8 h-8 rounded border text-xs font-medium transition-colors cursor-pointer ${
+                      pageIndex === (page as number)
+                        ? "bg-[#8B6914] border-[#8B6914] text-white font-semibold"
+                        : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+                    }`}
+                  >
+                    {(page as number) + 1}
+                  </button>
+                )
+              )}
+
+              <button
+                onClick={() => setCurrentPage((p) => Math.min(p + 1, pageCount))}
+                disabled={currentPage === pageCount}
+                className="w-8 h-8 flex items-center justify-center rounded border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <RiArrowRightSLine className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
         </div>
       ) : (
-        /* 2. Grid Mode */
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {paginatedPosts.map((post) => (
+            {processedPosts.map((post) => (
               <div
                 key={post.id}
-                onClick={() => setSelectedPost(post)}
-                className="bg-white border border-gray-200 rounded overflow-hidden shadow shadow-gray-200 flex flex-col justify-between hover:shadow-md transition-all cursor-pointer group"
+                onClick={() => handleOpenDetail(post)}
+                className="bg-white border border-gray-200 rounded overflow-hidden shadow shadow-gray-200 flex flex-col justify-between hover:shadow-md transition-shadow cursor-pointer"
               >
                 <div>
                   <div className="relative aspect-video w-full bg-gray-100 overflow-hidden">
-                    <img
-                      src={post.imageUrl}
-                      alt={post.shortcode}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
+                    {post.imageUrl ? (
+                      <img
+                        src={post.imageUrl}
+                        alt={post.shortcode}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-gray-200 text-gray-500 text-xs font-semibold">
+                        Thumbnail Instagram
+                      </div>
+                    )}
                     <div className="absolute top-2 left-2 flex gap-1">
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-bold shadow-xs ${
                           post.type.includes("Reel") || post.type.includes("Video")
                             ? "bg-blue-600 text-white"
-                            : "bg-[#8B6914] text-white"
+                            : post.type.includes("Carousel")
+                            ? "bg-[#8B6914] text-white"
+                            : "bg-gray-600 text-white"
                         }`}
                       >
                         {post.type}
                       </span>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-black/60 text-white">
-                        {post.category || "Konstruksi"}
-                      </span>
                     </div>
                   </div>
 
-                  <div className="p-4">
+                  <div className="p-4 space-y-2">
                     <p className="text-xs text-gray-800 line-clamp-3 leading-relaxed font-medium">
-                      {post.caption}
+                      {post.caption || "(Tanpa caption)"}
                     </p>
-                    <div className="flex items-center gap-4 mt-3 text-[11px] text-gray-600 font-semibold">
-                      <span className="inline-flex items-center gap-1.5 text-rose-600">
-                        <RiHeartLine size={14} />
-                        <span className="text-gray-700">{post.likes.toLocaleString()} Likes</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 text-blue-600">
-                        <RiChat3Line size={14} />
-                        <span className="text-gray-700">{post.comments.toLocaleString()} Komentar</span>
-                      </span>
+                    <div className="text-[11px] text-gray-400 pt-1">
+                      {new Date(post.publishedAt).toLocaleDateString("id-ID", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })}
                     </div>
                   </div>
                 </div>
 
-                <div className="p-3 border-t border-gray-100 bg-gray-50/50 flex items-center justify-between text-[11px]">
-                  <span className="text-gray-400 font-mono">
-                    {new Date(post.publishedAt).toLocaleDateString("id-ID", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })}
-                  </span>
-                  <span className="text-[#8B6914] font-semibold group-hover:underline">
-                    Lihat Detail &rarr;
-                  </span>
+                <div className="p-4 pt-0">
+                  <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex items-center gap-1 font-semibold text-rose-600" title="Suka">
+                        <RiHeartLine size={13} />
+                        <span className="text-gray-800">{post.likes.toLocaleString()}</span>
+                      </span>
+                      <span className="flex items-center gap-1 text-blue-600" title="Komentar">
+                        <RiChat3Line size={13} />
+                        <span className="text-gray-700">{post.comments.toLocaleString()}</span>
+                      </span>
+                      <span className="flex items-center gap-1 text-amber-600" title="Disimpan">
+                        <RiBookmarkLine size={13} />
+                        <span className="text-gray-700">{(post.saved || 0).toLocaleString()}</span>
+                      </span>
+                      <span className="flex items-center gap-1 text-indigo-600" title="Tayangan">
+                        <RiEyeLine size={13} />
+                        <span className="text-gray-700">{(post.views || 0).toLocaleString()}</span>
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenDetail(post);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded transition-colors cursor-pointer"
+                        title="Lihat Detail Postingan"
+                      >
+                        <RiEyeLine size={13} />
+                        <span>Detail</span>
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenAiInsight(post);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#8B6914] bg-[#8B6914]/10 hover:bg-[#8B6914] hover:text-white rounded transition-colors cursor-pointer"
+                        title="Lihat Evaluasi AI"
+                      >
+                        <RiSparklingLine size={12} />
+                        <span>Insight AI</span>
+                      </button>
+                      {post.postUrl && (
+                        <a
+                          href={post.postUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          title="Buka di Instagram"
+                          className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition-colors cursor-pointer inline-flex items-center justify-center"
+                        >
+                          <RiExternalLinkLine size={14} />
+                        </a>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
             ))}
           </div>
-
-          {/* Pagination Footer for Grid Mode */}
-          {totalRows > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-3 items-center gap-3 px-4 py-3 bg-white border border-gray-200 rounded text-sm text-gray-600 shadow shadow-gray-200">
-              <div className="flex items-center gap-2">
-                <span>Tampilkan</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#8B6914]/20 bg-white"
-                >
-                  {[6, 12, 24, 48].map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-                <span>data</span>
-              </div>
-
-              <span className="text-sm text-gray-500 text-center">
-                {`Menampilkan ${from}-${to} dari ${totalRows} data`}
-              </span>
-
-              <div className="flex items-center justify-end gap-1.5">
-                <button
-                  onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-                  disabled={currentPage === 1}
-                  className="w-9 h-9 flex items-center justify-center rounded border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                >
-                  <RiArrowLeftSLine className="w-4 h-4" />
-                </button>
-
-                {getPageNumbers(pageCount, pageIndex).map((page, idx) =>
-                  page === "..." ? (
-                    <span key={`el-${idx}`} className="w-9 h-9 flex items-center justify-center text-gray-400 text-sm">
-                      ...
-                    </span>
-                  ) : (
-                    <button
-                      key={page}
-                      onClick={() => setCurrentPage((page as number) + 1)}
-                      className={`w-9 h-9 rounded border text-sm font-medium transition-colors cursor-pointer ${
-                        pageIndex === (page as number)
-                          ? "bg-[#8B6914] border-[#8B6914] text-white font-semibold"
-                          : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-                      }`}
-                    >
-                      {(page as number) + 1}
-                    </button>
-                  )
-                )}
-
-                <button
-                  onClick={() => setCurrentPage((p) => Math.min(p + 1, pageCount))}
-                  disabled={currentPage === pageCount}
-                  className="w-9 h-9 flex items-center justify-center rounded border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                >
-                  <RiArrowRightSLine className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
-      {/* Modal Detail Postingan */}
-      {selectedPost && (
-        <div
-          className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4"
-          onClick={() => setSelectedPost(null)}
-        >
-          <div
-            className="bg-white rounded max-w-2xl w-full p-6 space-y-4 shadow-xl border border-gray-200 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#8B6914] text-white">
-                  {selectedPost.type}
-                </span>
-                <span className="text-xs font-semibold text-gray-700">
-                  {selectedPost.category || "Proyek Lapangan"}
-                </span>
-              </div>
-              <button
-                onClick={() => setSelectedPost(null)}
-                className="text-gray-400 hover:text-gray-700 p-1 rounded cursor-pointer"
-              >
-                <RiCloseLine size={20} />
-              </button>
-            </div>
+      <PostDetailModal
+        post={detailModalPost}
+        onClose={() => setDetailModalPost(null)}
+        onOpenAiInsight={(post) => handleOpenAiInsight(post as PostItem)}
+      />
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="aspect-video md:aspect-square bg-gray-100 rounded overflow-hidden border border-gray-200">
-                <img
-                  src={selectedPost.imageUrl}
-                  alt={selectedPost.shortcode}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-
-              <div className="flex flex-col justify-between space-y-3">
-                <div className="space-y-2">
-                  <div className="flex items-center gap-4 text-xs font-semibold text-gray-700">
-                    <span className="inline-flex items-center gap-1.5 text-rose-600">
-                      <RiHeartLine size={15} />
-                      <span className="text-gray-700">{selectedPost.likes.toLocaleString()} Likes</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 text-blue-600">
-                      <RiChat3Line size={15} />
-                      <span className="text-gray-700">{selectedPost.comments.toLocaleString()} Komentar</span>
-                    </span>
-                  </div>
-                  <p className="text-xs text-gray-800 leading-relaxed max-h-56 overflow-y-auto scrollbar-hide border border-gray-100 p-3 rounded bg-gray-50/50">
-                    {selectedPost.caption}
-                  </p>
-                </div>
-
-                <div className="pt-2 border-t border-gray-100 flex items-center justify-between">
-                  <span className="text-[11px] text-gray-400 font-mono">
-                    #{selectedPost.shortcode}
-                  </span>
-                  <a
-                    href={selectedPost.postUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#8B6914] text-white text-xs font-semibold hover:bg-[#6B5010]"
-                  >
-                    <span>Buka Instagram</span>
-                    <RiExternalLinkLine size={13} />
-                  </a>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <PostAiInsightModal
+        post={aiModalPost}
+        insight={activeInsight}
+        loadingInsight={loadingInsight}
+        onClose={() => setAiModalPost(null)}
+        onOpenDetail={(post) => handleOpenDetail(post as PostItem)}
+      />
     </div>
   );
 };

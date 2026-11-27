@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { RiShieldUserLine } from "react-icons/ri";
 import { useAuth } from "../../providers/auth";
 
 declare global {
@@ -34,11 +33,11 @@ declare global {
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
-  const { loginWithGoogle, loginAsDemoOwner, loginAsDemoAdmin } = useAuth();
+  const { loginWithGoogle } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
   const handleGoogleCallback = useCallback(
     async (response: { credential?: string }) => {
@@ -48,19 +47,23 @@ export const LoginPage: React.FC = () => {
       }
       setLoading(true);
       setError(null);
-      const success = await loginWithGoogle(response.credential);
+      const result = await loginWithGoogle(response.credential);
       setLoading(false);
-      if (success) {
+      if (result.success) {
         navigate("/dashboard");
       } else {
-        setError("Gagal masuk menggunakan akun Google.");
+        setError(result.message || "Gagal masuk menggunakan akun Google.");
       }
     },
     [loginWithGoogle, navigate]
   );
 
   const renderGoogleButton = useCallback(() => {
-    if (window.google?.accounts?.id && googleClientId) {
+    if (!googleClientId) {
+      setError("Konfigurasi VITE_GOOGLE_CLIENT_ID wajib diisi di file .env.");
+      return;
+    }
+    if (window.google?.accounts?.id) {
       try {
         window.google.accounts.id.initialize({
           client_id: googleClientId,
@@ -149,40 +152,6 @@ export const LoginPage: React.FC = () => {
                 Memverifikasi akun Google...
               </p>
             )}
-
-            <div className="relative my-3">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-200" />
-              </div>
-              <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-white px-2 text-gray-400 font-medium">Atau Akses Cepat</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  loginAsDemoOwner();
-                  navigate("/dashboard");
-                }}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 border border-[#8B6914] bg-[#8B6914] hover:bg-[#6B5010] text-white rounded text-xs font-semibold cursor-pointer transition-all shadow-xs"
-              >
-                <RiShieldUserLine size={15} />
-                <span>Masuk (Owner)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  loginAsDemoAdmin();
-                  navigate("/dashboard");
-                }}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 rounded text-xs font-semibold cursor-pointer transition-all shadow-xs"
-              >
-                <RiShieldUserLine size={15} className="text-[#8B6914]" />
-                <span>Masuk (Admin)</span>
-              </button>
-            </div>
 
             <p className="text-[11px] text-center text-gray-400 pt-2">
               Single Sign-On (SSO) resmi internal PT Bumi Rekayasa Mandiri

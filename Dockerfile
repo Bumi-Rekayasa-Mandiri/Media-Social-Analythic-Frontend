@@ -1,7 +1,4 @@
-# Multi-stage Dockerfile for Vite Frontend
 FROM node:20-alpine AS builder
-ENV PNPM_HOME="/pnpm"
-ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable
 
 WORKDIR /app
@@ -11,12 +8,15 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
 
-# Production Nginx Server
-FROM nginx:alpine AS runner
-RUN rm -rf /usr/share/nginx/html/*
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=builder /app/dist /usr/share/nginx/html
+FROM node:20-alpine AS runner
+RUN corepack enable
+WORKDIR /app
 
-EXPOSE 80
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/vite.config.ts ./vite.config.ts
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
 
-CMD ["nginx", "-g", "daemon off;"]
+EXPOSE 4173
+
+CMD ["pnpm", "preview", "--host", "0.0.0.0", "--port", "4173"]

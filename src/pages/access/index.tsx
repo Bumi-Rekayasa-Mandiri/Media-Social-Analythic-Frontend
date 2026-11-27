@@ -10,13 +10,14 @@ import {
   RiAlertLine,
 } from "react-icons/ri";
 import { PageHeaderOrganism } from "../../components/common/PageHeaderOrganism";
-import { useAuth } from "../../providers/auth";
+import { useAuth, API_URL } from "../../providers/auth";
+import { useToast } from "../../components/common/Toast";
 
 export interface DashboardUser {
   id: string;
   name: string;
   email: string;
-  role: "admin" | "owner" | "marketing";
+  role: "admin" | "marketing";
   status: "active" | "inactive";
   avatarUrl?: string;
   addedAt: string;
@@ -25,18 +26,16 @@ export interface DashboardUser {
 
 export const AccessManagementPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, isAdmin } = useAuth();
+  const toast = useToast();
+  const { user, isAdmin, authFetch } = useAuth();
   const [users, setUsers] = useState<DashboardUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
-  const [formRole, setFormRole] = useState<"admin" | "owner" | "marketing">("marketing");
+  const [formRole, setFormRole] = useState<"admin" | "marketing">("marketing");
   const [formStatus, setFormStatus] = useState<"active" | "inactive">("active");
   const [submitting, setSubmitting] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 
   const { timeStr, dateStr } = useMemo(() => {
     const now = new Date();
@@ -54,11 +53,11 @@ export const AccessManagementPage: React.FC = () => {
   const fetchUsers = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${apiUrl}/access/users`);
+      const res = await authFetch(`${API_URL}/access/users`);
       const json = await res.json();
       if (json.data) setUsers(json.data);
     } catch {
-      // ignore
+      toast.error("Gagal mengambil data pengguna.", "Koneksi Gagal");
     } finally {
       setLoading(false);
     }
@@ -68,7 +67,7 @@ export const AccessManagementPage: React.FC = () => {
     if (isAdmin) {
       fetchUsers();
     }
-  }, [isAdmin, apiUrl]);
+  }, [isAdmin]);
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,7 +75,7 @@ export const AccessManagementPage: React.FC = () => {
 
     setSubmitting(true);
     try {
-      const res = await fetch(`${apiUrl}/access/users`, {
+      const res = await authFetch(`${API_URL}/access/users`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -88,17 +87,17 @@ export const AccessManagementPage: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
-        setNotice(`Akses untuk ${formEmail} berhasil ditambahkan.`);
+        toast.success(`Akses untuk ${formEmail} berhasil ditambahkan.`, "Pengguna Baru");
         setFormName("");
         setFormEmail("");
         setFormRole("marketing");
         setModalOpen(false);
         await fetchUsers();
       } else {
-        setNotice(data.message || "Gagal menambahkan pengguna.");
+        toast.error(data.message || "Gagal menambahkan pengguna.", "Penambahan Gagal");
       }
     } catch {
-      setNotice("Terjadi kesalahan jaringan.");
+      toast.error("Terjadi kesalahan jaringan.", "Gagal");
     } finally {
       setSubmitting(false);
     }
@@ -107,7 +106,7 @@ export const AccessManagementPage: React.FC = () => {
   const handleToggleStatus = async (targetUser: DashboardUser) => {
     const nextStatus = targetUser.status === "active" ? "inactive" : "active";
     try {
-      await fetch(`${apiUrl}/access/users`, {
+      await authFetch(`${API_URL}/access/users`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -116,27 +115,26 @@ export const AccessManagementPage: React.FC = () => {
           status: nextStatus,
         }),
       });
-      setNotice(`Status ${targetUser.email} diubah menjadi ${nextStatus}.`);
+      toast.success(`Status ${targetUser.email} diubah menjadi ${nextStatus}.`, "Status Diperbarui");
       await fetchUsers();
     } catch {
-      setNotice("Gagal memperbarui status pengguna.");
+      toast.error("Gagal memperbarui status pengguna.", "Pembaruan Gagal");
     }
   };
 
   const handleDeleteUser = async (id: string, email: string) => {
     if (!window.confirm(`Yakin ingin menghapus akses ${email}?`)) return;
     try {
-      await fetch(`${apiUrl}/access/users?id=${id}`, {
+      await authFetch(`${API_URL}/access/users?id=${id}`, {
         method: "DELETE",
       });
-      setNotice(`Akses ${email} berhasil dihapus.`);
+      toast.success(`Akses ${email} berhasil dihapus.`, "Akses Dihapus");
       await fetchUsers();
     } catch {
-      setNotice("Gagal menghapus pengguna.");
+      toast.error("Gagal menghapus pengguna.", "Penghapusan Gagal");
     }
   };
 
-  // 1. Guard jika BUKAN Admin
   if (!isAdmin) {
     return (
       <div className="space-y-4">
@@ -150,7 +148,7 @@ export const AccessManagementPage: React.FC = () => {
         />
 
         <div className="bg-white rounded border border-gray-200 p-8 text-center shadow shadow-gray-200 max-w-lg mx-auto space-y-4">
-          <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-600 mx-auto flex items-center justify-center">
+          <div className="w-14 h-14 rounded bg-rose-50 text-rose-600 mx-auto flex items-center justify-center">
             <RiAlertLine size={28} />
           </div>
           <div>
@@ -170,7 +168,6 @@ export const AccessManagementPage: React.FC = () => {
     );
   }
 
-  // 2. Tampilan Admin
   return (
     <div className="space-y-4">
       <PageHeaderOrganism
@@ -191,17 +188,6 @@ export const AccessManagementPage: React.FC = () => {
         }
       />
 
-      {/* Alert Notice */}
-      {notice && (
-        <div className="p-3 rounded border border-amber-200 bg-amber-50 text-amber-900 text-xs flex items-center justify-between shadow-2xs">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-amber-700 hover:text-amber-900 p-1 cursor-pointer">
-            <RiCloseLine size={16} />
-          </button>
-        </div>
-      )}
-
-      {/* Statistik Akses */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white border border-gray-200 rounded p-4 shadow shadow-gray-200 flex items-center justify-between">
           <div>
@@ -215,9 +201,9 @@ export const AccessManagementPage: React.FC = () => {
 
         <div className="bg-white border border-gray-200 rounded p-4 shadow shadow-gray-200 flex items-center justify-between">
           <div>
-            <p className="text-xs text-gray-500">Administrator &amp; Owner</p>
+            <p className="text-xs text-gray-500">Administrator Terdaftar</p>
             <p className="text-xl font-bold text-gray-900 mt-1">
-              {users.filter((u) => u.role === "admin" || u.role === "owner").length}
+              {users.filter((u) => u.role === "admin").length}
             </p>
           </div>
           <div className="w-9 h-9 rounded bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -238,7 +224,6 @@ export const AccessManagementPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Tabel Pengguna (DataTable Style) */}
       <div className="flex flex-col shadow shadow-gray-300">
         <div className="rounded-t border border-gray-200 overflow-hidden bg-white">
           <div className="overflow-x-auto">
@@ -292,10 +277,10 @@ export const AccessManagementPage: React.FC = () => {
                             <img
                               src={u.avatarUrl}
                               alt={u.name}
-                              className="w-9 h-9 rounded-full object-cover border border-gray-200 shrink-0"
+                              className="w-9 h-9 rounded object-cover border border-gray-200 shrink-0"
                             />
                           ) : (
-                            <div className="w-9 h-9 rounded-full bg-[#8B6914] text-white flex items-center justify-center font-bold text-xs shrink-0">
+                            <div className="w-9 h-9 rounded bg-[#8B6914] text-white flex items-center justify-center font-bold text-xs shrink-0">
                               {u.name.charAt(0)}
                             </div>
                           )}
@@ -311,8 +296,6 @@ export const AccessManagementPage: React.FC = () => {
                           className={`inline-block px-2.5 py-0.5 rounded text-[11px] font-bold ${
                             u.role === "admin"
                               ? "bg-rose-100 text-rose-700 border border-rose-200"
-                              : u.role === "owner"
-                              ? "bg-amber-100 text-amber-800 border border-amber-200"
                               : "bg-blue-100 text-blue-700 border border-blue-200"
                           }`}
                         >
@@ -377,14 +360,12 @@ export const AccessManagementPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Footer Info */}
         <div className="px-4 py-3 bg-white border border-t-0 border-gray-200 rounded-b text-xs text-gray-500 flex items-center justify-between">
           <span>* Pengguna yang terdaftar diizinkan login dengan akun Google resminya.</span>
           <span className="font-semibold text-gray-700">Total: {users.length} Akun</span>
         </div>
       </div>
 
-      {/* Modal Tambah Akses */}
       {modalOpen && (
         <div
           className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4"
@@ -445,8 +426,7 @@ export const AccessManagementPage: React.FC = () => {
                     onChange={(e) => setFormRole(e.target.value as any)}
                     className="w-full px-2.5 py-2 border border-gray-300 rounded text-xs bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#8B6914]/20 focus:border-[#8B6914]"
                   >
-                    <option value="marketing">MARKETING (Lihat & Download)</option>
-                    <option value="owner">OWNER (Lihat & Rekap WA)</option>
+                    <option value="marketing">MARKETING (Operasional Konten)</option>
                     <option value="admin">ADMIN (Semua Hak Akses)</option>
                   </select>
                 </div>

@@ -1,15 +1,16 @@
 import React, { useEffect, useState, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   RiWhatsappLine,
   RiRobotLine,
   RiUserLine,
   RiTimeLine,
-  RiSendPlaneLine,
   RiCheckboxCircleLine,
-  RiServerLine,
-  RiDatabase2Line,
+  RiAlertLine,
 } from "react-icons/ri";
 import { PageHeaderOrganism } from "../../components/common/PageHeaderOrganism";
+import { useAuth, API_URL } from "../../providers/auth";
+import { useToast } from "../../components/common/Toast";
 
 interface BotLog {
   id: string;
@@ -22,12 +23,10 @@ interface BotLog {
 }
 
 export const BotLogsPage: React.FC = () => {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { user, isAdmin, authFetch } = useAuth();
   const [logs, setLogs] = useState<BotLog[]>([]);
-  const [testMsg, setTestMsg] = useState("");
-  const [dispatchStatus, setDispatchStatus] = useState<string | null>(null);
-  const [dispatching, setDispatching] = useState(false);
-
-  const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 
   const { timeStr, dateStr } = useMemo(() => {
     const now = new Date();
@@ -43,30 +42,49 @@ export const BotLogsPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    fetch(`${apiUrl}/bot/logs`)
+    if (!isAdmin) return;
+    authFetch(`${API_URL}/bot/logs`)
       .then((r) => r.json())
       .then((res) => {
         if (res.data) setLogs(res.data);
       })
-      .catch(() => {});
-  }, [apiUrl]);
+      .catch(() => {
+        toast.error("Gagal mengambil log bot WhatsApp.", "Koneksi Gagal");
+      });
+  }, [isAdmin, authFetch]);
 
-  const handleTestDispatch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!testMsg.trim()) return;
+  if (!isAdmin) {
+    return (
+      <div className="space-y-4">
+        <PageHeaderOrganism
+          prefix="Asisten"
+          title="WhatsApp Bot &amp; Audit Log"
+          subtitle={`${timeStr} • ${dateStr} • Otoritas Khusus Administrator`}
+          subtitleIcon={<RiTimeLine size={14} />}
+          showBack={true}
+          backPath="/dashboard"
+        />
 
-    setDispatching(true);
-    try {
-      const res = await fetch(`${apiUrl}/bot/dispatch-summary`, { method: "POST" });
-      const data = await res.json();
-      setDispatchStatus(data.message || "Pesan uji berhasil dikirim ke WhatsApp.");
-      setTestMsg("");
-    } catch {
-      setDispatchStatus("Gagal mengirimkan pesan uji.");
-    } finally {
-      setDispatching(false);
-    }
-  };
+        <div className="bg-white rounded border border-gray-200 p-8 text-center shadow shadow-gray-200 max-w-lg mx-auto space-y-4">
+          <div className="w-14 h-14 rounded bg-rose-50 text-rose-600 mx-auto flex items-center justify-center">
+            <RiAlertLine size={28} />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-gray-900">Akses Dibatasi Khusus Administrator</h2>
+            <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
+              Anda saat ini masuk dengan peran <span className="font-bold text-gray-800 uppercase">{user?.role || "Pengguna"}</span>. Halaman log dan monitoring bot WhatsApp hanya dapat diakses oleh Administrator Sistem PT BRM.
+            </p>
+          </div>
+          <button
+            onClick={() => navigate("/dashboard")}
+            className="px-4 py-2 bg-[#8B6914] text-white hover:bg-[#6B5010] rounded text-xs font-semibold cursor-pointer transition-colors"
+          >
+            Kembali ke Dashboard Utama
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -79,92 +97,42 @@ export const BotLogsPage: React.FC = () => {
         backPath="/dashboard"
       />
 
-      {/* Status 3 Layanan Inti */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white border border-gray-200 rounded p-4 shadow shadow-gray-200 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <RiWhatsappLine size={18} />
-            </div>
-            <div>
-              <p className="text-xs font-bold text-gray-800">Gowa WhatsApp Gateway</p>
-              <p className="text-[11px] text-gray-500">Koneksi Nomor Bot BRM</p>
-            </div>
+          <div>
+            <p className="text-xs text-gray-500">Total Interaksi Diproses</p>
+            <p className="text-xl font-bold text-gray-900 mt-1">{logs.length}</p>
           </div>
-          <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-            <RiCheckboxCircleLine size={12} />
-            <span>Online</span>
-          </span>
+          <div className="w-9 h-9 rounded bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <RiWhatsappLine size={18} />
+          </div>
         </div>
 
         <div className="bg-white border border-gray-200 rounded p-4 shadow shadow-gray-200 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded bg-[#8B6914]/10 text-[#8B6914] flex items-center justify-center">
-              <RiServerLine size={18} />
-            </div>
-            <div>
-              <p className="text-xs font-bold text-gray-800">n8n Workflow Engine</p>
-              <p className="text-[11px] text-gray-500">ID: jsfzacwY867GGMnW</p>
-            </div>
+          <div>
+            <p className="text-xs text-gray-500">Respon AI Berhasil</p>
+            <p className="text-xl font-bold text-gray-900 mt-1">
+              {logs.filter((l) => l.status === "Sukses").length}
+            </p>
           </div>
-          <span className="flex items-center gap-1 text-[10px] font-bold text-[#8B6914] bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-            <RiCheckboxCircleLine size={12} />
-            <span>Aktif (32 Node)</span>
-          </span>
+          <div className="w-9 h-9 rounded bg-blue-50 text-blue-600 flex items-center justify-center">
+            <RiCheckboxCircleLine size={18} />
+          </div>
         </div>
 
         <div className="bg-white border border-gray-200 rounded p-4 shadow shadow-gray-200 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded bg-blue-50 text-blue-600 flex items-center justify-center">
-              <RiDatabase2Line size={18} />
-            </div>
-            <div>
-              <p className="text-xs font-bold text-gray-800">MongoDB Database</p>
-              <p className="text-[11px] text-gray-500">Audit Log &amp; Whitelist Access</p>
-            </div>
+          <div>
+            <p className="text-xs text-gray-500">Tool Calling Dieksekusi</p>
+            <p className="text-xl font-bold text-gray-900 mt-1">
+              {logs.filter((l) => l.toolCalled !== "LangChain Conversational Agent").length}
+            </p>
           </div>
-          <span className="flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-            <RiCheckboxCircleLine size={12} />
-            <span>Terhubung</span>
-          </span>
+          <div className="w-9 h-9 rounded bg-[#8B6914]/10 text-[#8B6914] flex items-center justify-center">
+            <RiRobotLine size={18} />
+          </div>
         </div>
       </div>
 
-      {/* Form Uji Kirim Pesan ke WhatsApp */}
-      <div className="bg-white shadow shadow-gray-300 rounded overflow-hidden p-5 border border-gray-200">
-        <h2 className="text-sm font-semibold text-gray-800 mb-1">
-          Uji Coba Pengiriman Laporan ke WhatsApp
-        </h2>
-        <p className="text-xs text-gray-500 mb-3">
-          Kirim notifikasi atau pesan uji ke nomor WhatsApp terdaftar whitelist
-        </p>
-
-        {dispatchStatus && (
-          <div className="mb-3 p-2.5 rounded bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">
-            {dispatchStatus}
-          </div>
-        )}
-
-        <form onSubmit={handleTestDispatch} className="flex gap-2">
-          <input
-            type="text"
-            value={testMsg}
-            onChange={(e) => setTestMsg(e.target.value)}
-            placeholder="Ketik pesan tes atau instruksi untuk bot WhatsApp..."
-            className="flex-1 px-3 py-2 border border-gray-200 rounded text-xs focus:outline-none focus:border-[#8B6914]"
-          />
-          <button
-            type="submit"
-            disabled={dispatching}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#8B6914] text-white hover:bg-[#6B5010] rounded text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-          >
-            <RiSendPlaneLine size={14} className={dispatching ? "animate-pulse" : ""} />
-            <span>{dispatching ? "Mengirim..." : "Kirim Sekarang"}</span>
-          </button>
-        </form>
-      </div>
-
-      {/* Riwayat Interaksi Chat & Tool Calling */}
       <div className="space-y-3">
         <h3 className="text-sm font-semibold text-gray-800">
           Riwayat Audit Chat &amp; Tool Calling n8n
