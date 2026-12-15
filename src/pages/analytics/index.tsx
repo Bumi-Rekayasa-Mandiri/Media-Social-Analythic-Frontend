@@ -53,6 +53,7 @@ interface QuadrantItem {
   interactions: number;
   likes: number;
   comments: number;
+  shares?: number;
   quadrant: string;
 }
 
@@ -81,6 +82,7 @@ interface TimelineItem {
   likes?: number;
   comments?: number;
   saved?: number;
+  shares?: number;
 }
 
 interface AnalyticsSummary {
@@ -90,6 +92,7 @@ interface AnalyticsSummary {
   totalLikes?: number;
   totalComments?: number;
   totalSaved?: number;
+  totalShares?: number;
   totalViews?: number;
   totalReach?: number;
   averageLikes: number;
@@ -108,7 +111,7 @@ interface AnalyticsSummary {
 }
 
 interface MetricConfig {
-  key: "reach" | "interactions" | "likes" | "comments" | "saved" | "posts";
+  key: "reach" | "interactions" | "likes" | "comments" | "saved" | "shares" | "posts";
   label: string;
   color: string;
   yAxisId: "left" | "right";
@@ -121,6 +124,7 @@ const METRIC_OPTIONS: MetricConfig[] = [
   { key: "likes", label: "Suka (Likes)", color: "#E11D48", yAxisId: "right", type: "line" },
   { key: "comments", label: "Komentar", color: "#D97706", yAxisId: "right", type: "line" },
   { key: "saved", label: "Disimpan (B2B)", color: "#059669", yAxisId: "right", type: "line" },
+  { key: "shares", label: "Dibagikan (Shares)", color: "#0891B2", yAxisId: "right", type: "line" },
   { key: "posts", label: "Volume Konten", color: "#7C3AED", yAxisId: "right", type: "line" },
 ];
 
@@ -680,6 +684,11 @@ export const AnalyticsPage: React.FC = () => {
                                 Disimpan: {Number(p.saved || 0).toLocaleString("id-ID")}
                               </p>
                             )}
+                            {selectedMetrics.includes("shares") && (
+                              <p className="text-cyan-300">
+                                Dibagikan: {Number(p.shares || 0).toLocaleString("id-ID")}
+                              </p>
+                            )}
                           </div>
                         );
                       }
@@ -740,6 +749,17 @@ export const AnalyticsPage: React.FC = () => {
                       dataKey="saved"
                       name="Disimpan (B2B)"
                       stroke="#059669"
+                      strokeWidth={2}
+                      dot={{ r: 3 }}
+                    />
+                  )}
+                  {selectedMetrics.includes("shares") && (
+                    <Line
+                      yAxisId="right"
+                      type="monotone"
+                      dataKey="shares"
+                      name="Dibagikan (Shares)"
+                      stroke="#0891B2"
                       strokeWidth={2}
                       dot={{ r: 3 }}
                     />

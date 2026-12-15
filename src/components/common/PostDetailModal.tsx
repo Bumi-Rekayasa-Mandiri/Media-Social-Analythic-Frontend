@@ -22,6 +22,8 @@ export interface ModalPostItem {
   views?: number;
   reach?: number;
   saved?: number;
+  shares?: number;
+  interactions?: number;
   imageUrl?: string;
   postUrl: string;
 }
@@ -151,10 +153,15 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
               <div className="bg-white p-2.5 rounded border border-gray-200 space-y-1">
                 <div className="flex items-center gap-1.5 text-gray-500 text-[11px]">
                   <RiBookmarkLine size={13} className="text-amber-600" />
-                  <span>Disimpan (Saved)</span>
+                  <span>Disimpan</span>
+                  <span className="text-gray-300">•</span>
+                  <span>Dibagikan</span>
                 </div>
                 <p className="text-sm font-bold text-gray-900">
-                  {(post.saved || 0).toLocaleString()}
+                  {(post.saved || 0).toLocaleString()}{" "}
+                  <span className="text-xs font-normal text-gray-500">
+                    ({(post.shares || 0).toLocaleString()} share)
+                  </span>
                 </p>
               </div>
             </div>

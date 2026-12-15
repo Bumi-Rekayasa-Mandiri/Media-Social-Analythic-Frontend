@@ -30,6 +30,8 @@ export interface ModalPostItem {
   views?: number;
   reach?: number;
   saved?: number;
+  shares?: number;
+  interactions?: number;
   imageUrl?: string;
   postUrl: string;
   aiInsight?: PostInsightData;
@@ -212,6 +214,8 @@ export const InstagramPostModal: React.FC<InstagramPostModalProps> = ({
                 <span>{post.comments.toLocaleString()} Komentar</span>
                 <span>•</span>
                 <span>{(post.saved || 0).toLocaleString()} Disimpan</span>
+                <span>•</span>
+                <span>{(post.shares || 0).toLocaleString()} Dibagikan</span>
               </div>
               <p className="text-[10px] uppercase tracking-wider text-gray-400 pt-0.5">
                 {new Date(post.publishedAt).toLocaleDateString("id-ID", {

@@ -59,7 +59,11 @@ export const RecommendationsPage: React.FC = () => {
     try {
       const res = await authFetch(`${API_URL}/analytics/recommendations`);
       const json = await res.json();
-      if (json.data) setData(json.data);
+      if (res.ok && json.success && json.data) {
+        setData(json.data);
+      } else {
+        toast.error(json.message || "Gagal memuat rekomendasi strategi konten.", "Gagal Memuat");
+      }
     } catch {
       toast.error("Gagal memuat rekomendasi strategi konten.", "Koneksi Gagal");
     } finally {
@@ -78,12 +82,11 @@ export const RecommendationsPage: React.FC = () => {
         method: "POST",
       });
       const json = await res.json();
-      if (json.success && json.data) {
+      if (res.ok && json.success && json.data) {
         setData(json.data);
         toast.success(json.message || "Model LLM Gemini berhasil merumuskan ide draf konten baru!", "Ide Baru Tersedia");
       } else {
-        await fetchRecommendations();
-        toast.info("Draf rekomendasi konten diperbarui berdasarkan analitik terkini.", "Rekomendasi Diperbarui");
+        toast.error(json.message || "Gagal merumuskan rekomendasi konten dari AI.", "Eksekusi Gagal");
       }
     } catch {
       toast.error("Gagal memicu generator LLM Gemini.", "Eksekusi Gagal");
@@ -207,7 +210,7 @@ export const RecommendationsPage: React.FC = () => {
           <h3 className="text-sm font-bold text-gray-800">
             Usulan Topik &amp; Konsep Konten Berikutnya ({data?.nextContentIdeas?.length || 0})
           </h3>
-          <span className="text-xs text-gray-500">Model: Gemini 3.8 Flash (ag/gemini-3.8-flash-high)</span>
+          <span className="text-xs text-gray-500">Model: Gemini AI</span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

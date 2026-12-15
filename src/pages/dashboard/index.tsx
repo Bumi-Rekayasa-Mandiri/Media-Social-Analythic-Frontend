@@ -27,6 +27,7 @@ interface AnalyticsSummary {
   totalLikes?: number;
   totalComments?: number;
   totalSaved?: number;
+  totalShares?: number;
   totalEngagement?: number;
   totalViews?: number;
   totalReach?: number;
@@ -278,7 +279,9 @@ export const DashboardOverview: React.FC = () => {
                   <p className="text-xl font-bold text-gray-800 mt-1">
                     {(summary?.totalEngagement ?? 0).toLocaleString("id-ID")}
                   </p>
-                  <p className="text-xs text-gray-500 mt-0.5">Semua aksi penonton</p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Termasuk {(summary?.totalShares ?? 0).toLocaleString("id-ID")} dibagikan
+                  </p>
                 </div>
 
                 <div className="rounded p-3 bg-rose-50 border border-rose-100 flex flex-col">

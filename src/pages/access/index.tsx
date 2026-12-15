@@ -8,6 +8,8 @@ import {
   RiDeleteBinLine,
   RiShieldCheckLine,
   RiAlertLine,
+  RiWhatsappLine,
+  RiEditLine,
 } from "react-icons/ri";
 import { PageHeaderOrganism } from "../../components/common/PageHeaderOrganism";
 import { useAuth, API_URL } from "../../providers/auth";
@@ -19,6 +21,8 @@ export interface DashboardUser {
   email: string;
   role: "admin" | "marketing";
   status: "active" | "inactive";
+  whatsappNumber?: string;
+  receiveDailyReport?: boolean;
   avatarUrl?: string;
   addedAt: string;
   lastLoginAt?: string;
@@ -31,10 +35,13 @@ export const AccessManagementPage: React.FC = () => {
   const [users, setUsers] = useState<DashboardUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<DashboardUser | null>(null);
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
   const [formRole, setFormRole] = useState<"admin" | "marketing">("marketing");
   const [formStatus, setFormStatus] = useState<"active" | "inactive">("active");
+  const [formWhatsapp, setFormWhatsapp] = useState("");
+  const [formDailyReport, setFormDailyReport] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const { timeStr, dateStr } = useMemo(() => {
@@ -69,32 +76,71 @@ export const AccessManagementPage: React.FC = () => {
     }
   }, [isAdmin]);
 
-  const handleAddUser = async (e: React.FormEvent) => {
+  const openAddModal = () => {
+    setEditingUser(null);
+    setFormName("");
+    setFormEmail("");
+    setFormRole("marketing");
+    setFormStatus("active");
+    setFormWhatsapp("");
+    setFormDailyReport(false);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (target: DashboardUser) => {
+    setEditingUser(target);
+    setFormName(target.name);
+    setFormEmail(target.email);
+    setFormRole(target.role);
+    setFormStatus(target.status);
+    setFormWhatsapp(target.whatsappNumber || "");
+    setFormDailyReport(Boolean(target.receiveDailyReport));
+    setModalOpen(true);
+  };
+
+  const handleSubmitUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName.trim() || !formEmail.trim()) return;
+    if (!formName.trim() || (!editingUser && !formEmail.trim())) return;
 
     setSubmitting(true);
     try {
+      const isEdit = Boolean(editingUser);
       const res = await authFetch(`${API_URL}/access/users`, {
-        method: "POST",
+        method: isEdit ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: formName,
-          email: formEmail,
-          role: formRole,
-          status: formStatus,
-        }),
+        body: JSON.stringify(
+          isEdit
+            ? {
+                id: editingUser!.id,
+                name: formName,
+                role: formRole,
+                status: formStatus,
+                whatsappNumber: formWhatsapp,
+                receiveDailyReport: formDailyReport,
+              }
+            : {
+                name: formName,
+                email: formEmail,
+                role: formRole,
+                status: formStatus,
+                whatsappNumber: formWhatsapp,
+                receiveDailyReport: formDailyReport,
+              }
+        ),
       });
       const data = await res.json();
-      if (data.success) {
-        toast.success(`Akses untuk ${formEmail} berhasil ditambahkan.`, "Pengguna Baru");
-        setFormName("");
-        setFormEmail("");
-        setFormRole("marketing");
+      if (res.ok && data.success) {
+        toast.success(
+          isEdit
+            ? `Data akses ${editingUser!.email} berhasil diperbarui.`
+            : `Akses untuk ${formEmail} berhasil ditambahkan.`,
+          isEdit ? "Akses Diperbarui" : "Pengguna Baru"
+        );
         setModalOpen(false);
+        setEditingUser(null);
         await fetchUsers();
       } else {
-        toast.error(data.message || "Gagal menambahkan pengguna.", "Penambahan Gagal");
+        toast.error(data.message || "Gagal menyimpan data pengguna.", "Penyimpanan Gagal");
       }
     } catch {
       toast.error("Terjadi kesalahan jaringan.", "Gagal");
@@ -106,7 +152,7 @@ export const AccessManagementPage: React.FC = () => {
   const handleToggleStatus = async (targetUser: DashboardUser) => {
     const nextStatus = targetUser.status === "active" ? "inactive" : "active";
     try {
-      await authFetch(`${API_URL}/access/users`, {
+      const res = await authFetch(`${API_URL}/access/users`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -115,10 +161,45 @@ export const AccessManagementPage: React.FC = () => {
           status: nextStatus,
         }),
       });
-      toast.success(`Status ${targetUser.email} diubah menjadi ${nextStatus}.`, "Status Diperbarui");
-      await fetchUsers();
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success(`Status ${targetUser.email} diubah menjadi ${nextStatus}.`, "Status Diperbarui");
+        await fetchUsers();
+      } else {
+        toast.error(data.message || "Gagal memperbarui status pengguna.", "Pembaruan Gagal");
+      }
     } catch {
       toast.error("Gagal memperbarui status pengguna.", "Pembaruan Gagal");
+    }
+  };
+
+  const handleToggleDailyReport = async (targetUser: DashboardUser) => {
+    if (!targetUser.whatsappNumber) {
+      openEditModal(targetUser);
+      return;
+    }
+    const nextReport = !targetUser.receiveDailyReport;
+    try {
+      const res = await authFetch(`${API_URL}/access/users`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: targetUser.id,
+          receiveDailyReport: nextReport,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success(
+          `Laporan harian WhatsApp untuk ${targetUser.name} ${nextReport ? "diaktifkan" : "dinonaktifkan"}.`,
+          "Penerima Laporan Diperbarui"
+        );
+        await fetchUsers();
+      } else {
+        toast.error(data.message || "Gagal memperbarui penerima laporan.", "Pembaruan Gagal");
+      }
+    } catch {
+      toast.error("Gagal memperbarui penerima laporan.", "Pembaruan Gagal");
     }
   };
 
@@ -154,7 +235,7 @@ export const AccessManagementPage: React.FC = () => {
           <div>
             <h2 className="text-base font-bold text-gray-900">Akses Dibatasi Khusus Administrator</h2>
             <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
-              Anda saat ini masuk dengan peran <span className="font-bold text-gray-800 uppercase">{user?.role || "Pengguna"}</span>. Halaman pengelolaan hak akses pengguna Google SSO hanya dapat dikonfigurasi oleh Administrator Sistem PT BRM.
+              Anda saat ini masuk dengan peran <span className="font-bold text-gray-800 uppercase">{user?.role || "Pengguna"}</span>. Halaman pengelolaan hak akses pengguna Google SSO dan penerima laporan WhatsApp hanya dapat dikonfigurasi oleh Administrator Sistem PT BRM.
             </p>
           </div>
           <button
@@ -173,13 +254,13 @@ export const AccessManagementPage: React.FC = () => {
       <PageHeaderOrganism
         prefix="Pengaturan"
         title="Manajemen Akses Pengguna"
-        subtitle={`${timeStr} • ${dateStr} • Kelola Whitelist Akun Google SSO yang Diizinkan Masuk`}
+        subtitle={`${timeStr} • ${dateStr} • Kelola Whitelist Akun Google SSO & Nomor Penerima Laporan WhatsApp`}
         subtitleIcon={<RiTimeLine size={14} />}
         showBack={true}
         backPath="/dashboard"
         actions={
           <button
-            onClick={() => setModalOpen(true)}
+            onClick={openAddModal}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#8B6914] text-white hover:bg-[#6B5010] rounded text-xs font-semibold shadow-xs transition-colors cursor-pointer"
           >
             <RiUserAddLine size={15} />
@@ -188,7 +269,7 @@ export const AccessManagementPage: React.FC = () => {
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <div className="bg-white border border-gray-200 rounded p-4 shadow shadow-gray-200 flex items-center justify-between">
           <div>
             <p className="text-xs text-gray-500">Total Akun Whitelist</p>
@@ -222,6 +303,18 @@ export const AccessManagementPage: React.FC = () => {
             <RiUserAddLine size={18} />
           </div>
         </div>
+
+        <div className="bg-white border border-gray-200 rounded p-4 shadow shadow-gray-200 flex items-center justify-between">
+          <div>
+            <p className="text-xs text-gray-500">Penerima Laporan WA</p>
+            <p className="text-xl font-bold text-gray-900 mt-1">
+              {users.filter((u) => u.status === "active" && u.whatsappNumber && u.receiveDailyReport).length}
+            </p>
+          </div>
+          <div className="w-9 h-9 rounded bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <RiWhatsappLine size={18} />
+          </div>
+        </div>
       </div>
 
       <div className="flex flex-col shadow shadow-gray-300">
@@ -237,10 +330,10 @@ export const AccessManagementPage: React.FC = () => {
                     Peran / Hak Akses
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
-                    Status
+                    Nomor WhatsApp &amp; Laporan
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
-                    Waktu Didaftarkan
+                    Status
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500 select-none whitespace-nowrap">
                     Aktivitas Masuk
@@ -304,6 +397,35 @@ export const AccessManagementPage: React.FC = () => {
                       </td>
 
                       <td className="px-4 py-3">
+                        {u.whatsappNumber ? (
+                          <div className="space-y-1">
+                            <p className="text-xs font-mono text-gray-800">{u.whatsappNumber}</p>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleDailyReport(u)}
+                              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                                u.receiveDailyReport && u.status === "active"
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : "bg-gray-100 text-gray-600 border-gray-200"
+                              }`}
+                            >
+                              {u.receiveDailyReport && u.status === "active"
+                                ? "Laporan 08.00 WIB: Aktif"
+                                : "Laporan 08.00 WIB: Nonaktif"}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(u)}
+                            className="text-[11px] text-[#8B6914] hover:underline cursor-pointer"
+                          >
+                            + Tambah Nomor WA
+                          </button>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3">
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
                             u.status === "active"
@@ -313,14 +435,6 @@ export const AccessManagementPage: React.FC = () => {
                         >
                           {u.status === "active" ? "Aktif" : "Nonaktif"}
                         </span>
-                      </td>
-
-                      <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
-                        {new Date(u.addedAt).toLocaleDateString("id-ID", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        })}
                       </td>
 
                       <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
@@ -334,7 +448,16 @@ export const AccessManagementPage: React.FC = () => {
                           : "Belum pernah"}
                       </td>
 
-                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(u)}
+                          className="px-2 py-1 rounded text-[11px] font-semibold border border-gray-300 hover:bg-gray-100 text-gray-700 cursor-pointer"
+                          title="Ubah Data & Nomor WA"
+                        >
+                          <RiEditLine size={13} className="inline mr-1" />
+                          <span>Ubah</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleToggleStatus(u)}
@@ -361,7 +484,7 @@ export const AccessManagementPage: React.FC = () => {
         </div>
 
         <div className="px-4 py-3 bg-white border border-t-0 border-gray-200 rounded-b text-xs text-gray-500 flex items-center justify-between">
-          <span>* Pengguna yang terdaftar diizinkan login dengan akun Google resminya.</span>
+          <span>* Pengguna terdaftar diizinkan masuk via Google SSO dan menerima laporan harian serta akses bot WhatsApp sesuai pengaturan.</span>
           <span className="font-semibold text-gray-700">Total: {users.length} Akun</span>
         </div>
       </div>
@@ -378,16 +501,18 @@ export const AccessManagementPage: React.FC = () => {
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded bg-[#8B6914]/10 text-[#8B6914] flex items-center justify-center">
-                  <RiUserAddLine size={15} />
+                  {editingUser ? <RiEditLine size={15} /> : <RiUserAddLine size={15} />}
                 </div>
-                <h3 className="text-sm font-bold text-gray-900">Tambah Akun Whitelist Baru</h3>
+                <h3 className="text-sm font-bold text-gray-900">
+                  {editingUser ? "Ubah Akses & Nomor WhatsApp" : "Tambah Akun Whitelist Baru"}
+                </h3>
               </div>
               <button onClick={() => setModalOpen(false)} className="text-gray-400 hover:text-gray-700 p-1 rounded cursor-pointer">
                 <RiCloseLine size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleAddUser} className="space-y-3.5">
+            <form onSubmit={handleSubmitUser} className="space-y-3.5">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
                   Nama Lengkap Pengguna <span className="text-rose-500">*</span>
@@ -409,12 +534,40 @@ export const AccessManagementPage: React.FC = () => {
                 <input
                   type="email"
                   required
+                  disabled={Boolean(editingUser)}
                   value={formEmail}
                   onChange={(e) => setFormEmail(e.target.value)}
                   placeholder="Contoh: nama@bumirekayasamandiri.co.id"
+                  className="w-full px-3 py-2 border border-gray-300 rounded text-xs focus:outline-none focus:ring-2 focus:ring-[#8B6914]/20 focus:border-[#8B6914] disabled:bg-gray-100 disabled:text-gray-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Nomor WhatsApp (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={formWhatsapp}
+                  onChange={(e) => {
+                    setFormWhatsapp(e.target.value);
+                    if (!e.target.value.trim()) setFormDailyReport(false);
+                  }}
+                  placeholder="Contoh: 081234567890 atau 6281234567890"
                   className="w-full px-3 py-2 border border-gray-300 rounded text-xs focus:outline-none focus:ring-2 focus:ring-[#8B6914]/20 focus:border-[#8B6914]"
                 />
               </div>
+
+              <label className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={formDailyReport}
+                  disabled={!formWhatsapp.trim()}
+                  onChange={(e) => setFormDailyReport(e.target.checked)}
+                  className="rounded border-gray-300 text-[#8B6914] focus:ring-[#8B6914]"
+                />
+                <span>Kirim laporan harian Instagram pukul 08.00 WIB ke chat pribadi nomor ini</span>
+              </label>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

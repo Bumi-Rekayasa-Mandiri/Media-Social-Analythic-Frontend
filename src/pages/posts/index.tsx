@@ -15,6 +15,7 @@ import {
   RiUserSharedLine,
   RiSparklingLine,
   RiBookmarkLine,
+  RiSendPlaneLine,
   RiExternalLinkLine,
   RiFileExcelLine,
 } from "react-icons/ri";
@@ -45,6 +46,7 @@ interface PostItem {
   views?: number;
   reach?: number;
   saved?: number;
+  shares?: number;
   interactions?: number;
   publishedAt: string;
   tags?: string[];
@@ -450,9 +452,13 @@ export const PostsPage: React.FC = () => {
                             <RiBookmarkLine size={13} />
                             <span className="text-gray-700 font-semibold">{(post.saved || 0).toLocaleString()}</span>
                           </span>
+                          <span className="inline-flex items-center gap-1 text-cyan-600 font-medium" title="Dibagikan">
+                            <RiSendPlaneLine size={13} />
+                            <span className="text-gray-700 font-semibold">{(post.shares || 0).toLocaleString()}</span>
+                          </span>
                         </div>
                         <div className="text-[11px] text-gray-400 text-center">
-                          Total {((post.likes || 0) + (post.comments || 0) + (post.saved || 0)).toLocaleString()} interaksi
+                          Total {(post.interactions ?? ((post.likes || 0) + (post.comments || 0) + (post.saved || 0) + (post.shares || 0))).toLocaleString()} interaksi
                         </div>
                       </td>
                       <td className="px-4 py-3 text-center whitespace-nowrap text-xs">
@@ -628,6 +634,10 @@ export const PostsPage: React.FC = () => {
                       <span className="flex items-center gap-1 text-amber-600" title="Disimpan">
                         <RiBookmarkLine size={13} />
                         <span className="text-gray-700">{(post.saved || 0).toLocaleString()}</span>
+                      </span>
+                      <span className="flex items-center gap-1 text-cyan-600" title="Dibagikan">
+                        <RiSendPlaneLine size={13} />
+                        <span className="text-gray-700">{(post.shares || 0).toLocaleString()}</span>
                       </span>
                       <span className="flex items-center gap-1 text-indigo-600" title="Tayangan">
                         <RiEyeLine size={13} />
